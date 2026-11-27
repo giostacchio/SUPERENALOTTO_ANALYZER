@@ -1,18 +1,31 @@
-SuperEnalotto Analyzer V5.3 — PWA per GitHub Pages
+SuperEnalotto Analyzer V6.3 - GitHub Pages / PWA
 
-Indirizzo:
-https://giostacchio.github.io/SUPERENALOTTO_ANALYZER/
+Sito: https://giostacchio.github.io/SUPERENALOTTO_ANALYZER/
 
-Novità V5.3:
-- una sola proposta per concorso;
-- validazione e periodo finale separati;
-- confronto con 1.000 sestine casuali virtuali;
-- distinzione tra “giocata 1 €” e “solo test”;
-- budget mensile, spesa, incassi, profitto e ROI reali;
-- diario esportabile in CSV;
-- icone e aggiornamento offline inclusi nella PWA.
+AGGIORNAMENTO ARCHIVIO
+- Il pulsante «1 · Aggiorna archivio» legge il file data/estrazioni.json
+  direttamente da questo sito. Non dipende più dal proxy r.jina.ai né
+  da 30 download annui eseguiti dal telefono.
+- GitHub Actions («Aggiorna archivio SuperEnalotto») verifica ogni sera
+  la fonte https://superenalottooggi.com/dati/superenalotto.csv e pubblica
+  eventuali nuove estrazioni e il backtest già calcolato. È possibile
+  avviarla anche manualmente.
+- I dati della fonte sono di terzi; per verificare vincite fa fede solo il
+  risultato ufficiale su https://www.superenalotto.it/archivio-estrazioni
+- Se il download non funziona, l'app mantiene il vecchio archivio locale
+  e mostra un errore esplicito, senza far finta che sia aggiornato.
 
-Su Chrome Android apri l’indirizzo HTTPS e usa “Installa” oppure
-menu ⋮ > Installa app / Aggiungi a schermata Home.
-Se compare ancora una vecchia versione, chiudila e riaprila oppure
-rimuovi la vecchia scorciatoia e installala nuovamente dallo stesso URL.
+ANALISI E GIOCATA
+- Il backtest V6.3 ricrea UNA sestina per ognuno dei 160 concorsi più
+  recenti, usando solo le 900 estrazioni antecedenti a ogni concorso.
+- I parametri della selezione sono fissi: non sono scelti osservando i
+  risultati delle 160 prove, né dal vecchio test V6.0 su quattro linee.
+- La sestina viene scelta in modo deterministico tra 18.564 combinazioni
+  di un pool di 18 numeri. Una sola sestina per concorso, massimo 1 euro.
+- Il diario resta nel browser del dispositivo, inclusi dati precedenti.
+  Prima di cambiare telefono usa «Esporta CSV» per conservare uno storico.
+- Nessun metodo aumenta la probabilità matematica di indovinare una sestina:
+  1 su 622.614.630 per una singola giocata.
+
+Per reinstallare su Android: apri l'indirizzo in Chrome e scegli
+«Installa app». Se la vecchia PWA resta in cache, usa «Aggiorna app».

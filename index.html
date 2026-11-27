@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b1020">
-  <meta name="description" content="SuperEnalotto Analyzer V6.2: una sola sestina da 1 euro, scelta deterministica su storico, backtest e controllo anti-overfitting.">
-  <title>SuperEnalotto Analyzer V6.2</title>
+  <meta name="description" content="SuperEnalotto Analyzer V6.3: archivio aggiornato automaticamente, sestina unica da 1 euro e verifica storica senza fuga di dati futuri.">
+  <title>SuperEnalotto Analyzer V6.3</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="./apple-touch-icon.png">
@@ -17,8 +17,8 @@
   <main class="wrap">
     <header class="hero">
       <div>
-        <div class="title">SuperEnalotto Analyzer <span class="version">V6.2</span></div>
-        <p>Una sola sestina da 1 € per concorso: punteggi su frequenze multi-finestra, ritardi, stabilità, coppie e forma storica della sestina. La scelta finale è deterministica, non casuale.</p>
+        <div class="title">SuperEnalotto Analyzer <span class="version">V6.3</span></div>
+        <p>Una sola sestina da 1 € per concorso. Archivio controllato, criteri statistici deterministici e prova storica sulla stessa sestina unica: niente promesse di vincita.</p>
       </div>
       <div class="hero-actions">
         <div class="badge">1 € = 1 sestina</div>
@@ -34,7 +34,7 @@
       </div>
       <ol class="steps">
         <li><b>1</b><span><strong>Aggiorna</strong>Recupera le nuove estrazioni.</span></li>
-        <li><b>2</b><span><strong>Analizza</strong>Seleziona i pesi con validazione e holdout separato.</span></li>
+        <li><b>2</b><span><strong>Analizza</strong>Verifica la sestina unica su 160 estrazioni simulate senza conoscere il futuro.</span></li>
         <li><b>3</b><span><strong>Genera</strong>Valuta tutte le combinazioni del pool finale e sceglie quella col punteggio più alto.</span></li>
       </ol>
       <div class="controls">
@@ -45,14 +45,14 @@
       <div class="status run-status">
         <div id="mainStatus">Pronto: premi “Aggiorna archivio”.</div>
         <div class="progress"><i id="mainBar"></i></div>
-        <div id="mainSub" class="muted small">La V6.2 non usa randomizzazione nella sestina finale: a parità di storico e modello restituisce sempre la stessa proposta.</div>
+        <div id="mainSub" class="muted small">La V6.3 legge un archivio pubblicato sul sito e aggiornato ogni sera; se la fonte non risponde, conserva i dati già salvati.</div>
       </div>
       <div id="ticketBox"></div>
     </section>
 
     <section class="card engine-card">
       <div class="section-head">
-        <div><span class="eyebrow">MOTORE V6.2</span><h2>Selezione deterministica</h2></div>
+        <div><span class="eyebrow">MOTORE V6.3</span><h2>Selezione deterministica</h2></div>
         <span class="honest-chip">18 candidati → 18.564 sestine</span>
       </div>
       <div class="summary-grid">
@@ -86,12 +86,12 @@
 
     <section class="card">
       <h2>Confronto con 1.000 sestine casuali</h2>
-      <p class="muted">Dopo l’estrazione la proposta V6.2 viene confrontata con 1.000 sestine casuali virtuali. Il casuale serve solo come benchmark, non per generare la giocata.</p>
+      <p class="muted">Dopo l’estrazione la proposta viene confrontata con 1.000 sestine casuali virtuali. Il casuale serve solo come benchmark, non per generare la giocata.</p>
       <div id="lastCompare" class="status">Nessun confronto ancora disponibile.</div>
     </section>
 
     <section class="card">
-      <h2>Backtest V6.2 · algoritmo contro il caso</h2>
+      <h2>Diario V6.3 · risultati osservati</h2>
       <div class="summary-grid">
         <div class="kpi"><b id="kDraws">0</b><span>estrazioni archivio</span></div>
         <div class="kpi"><b id="kPending">0</b><span>proposte in attesa</span></div>
@@ -119,13 +119,13 @@
         <div><b>18.564</b><span>combinazioni valutate nel pool finale da 18 numeri</span></div>
         <div><b>0 random</b><span>nella scelta della sestina proposta</span></div>
       </div>
-      <p>La V6.2 cerca strutture stabili nello storico e congela la proposta prima del risultato. Se esiste davvero un segnale sfruttabile, deve emergere nel diario e nel confronto con il benchmark nel tempo.</p>
+      <p>La V6.3 congela la proposta prima del risultato e testa lo stesso criterio sui 160 concorsi più recenti. Un punteggio statistico più alto non significa una probabilità maggiore di estrazione: tutte le sestine hanno la stessa probabilità di fare 6, pari a 1 su 622.614.630.</p>
     </section>
 
     <details class="card">
       <summary>Dettagli tecnici e backtest</summary>
       <div id="lab" class="status">Analisi non eseguita.</div>
-      <div class="note"><b>V6.2:</b> il modello usa frequenze su più finestre, ritardo attenuato, stabilità, coppie recenti e forma storica di somma/parità/distribuzione. La sestina finale è il massimo deterministico del pool, non un campionamento pesato.</div>
+      <div class="note"><b>V6.3:</b> parametri fissati prima del test, senza usare il backtest di un altro algoritmo per decidere i pesi. Ogni sestina storica è costruita esclusivamente sulle estrazioni precedenti. Fonte CSV pubblica di terzi, confrontata con risultati ufficiali; per una vincita fa fede esclusivamente <a href="https://www.superenalotto.it/archivio-estrazioni" target="_blank" rel="noopener noreferrer">l'archivio ufficiale SuperEnalotto</a>.</div>
     </details>
 
     <footer>Uso personale · budget limitato · verifica il metodo sul diario reale nel tempo.</footer>

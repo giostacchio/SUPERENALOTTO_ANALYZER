@@ -5,7 +5,7 @@ const MODEL_STORE = 'se_v6_model';
 const LEGACY_MODEL_STORE = 'se_v5_model';
 const DIARY_STORE = 'se_v5_diary';
 const BUDGET_STORE = 'se_v53_budget';
-const MODEL_VERSION = 'V6.0';
+const MODEL_VERSION = 'V6.3';
 const DEFAULT_BUDGET = 4;
 const TICKET_COST = 1;
 const PORTFOLIO_SIZE = 4;
@@ -359,41 +359,47 @@ function archiveCoverage() {
 }
 
 async function updateArchive() {
-  const currentYear = new Date().getFullYear();
-  const currentCoverage = archiveCoverage();
-  const merged = new Map(draws.map(function (draw) { return [draw.date, draw]; }));
-  const targets = [];
-
-  for (let year = 1997; year <= currentYear; year += 1) {
-    if (!currentCoverage.byYear[year] || currentCoverage.byYear[year].length < 8 || year === currentYear) {
-      targets.push(year);
-    }
+  setUI('AGGIORNAMENTO ARCHIVIO…', 'Verifica del file pubblicato sul sito, senza servizi intermediari.', 15, true);
+  const controller = new AbortController();
+  const timeout = setTimeout(function () { controller.abort(); }, 16000);
+  let archive;
+  try {
+    const response = await fetch('./data/estrazioni.json?stamp=' + Date.now(), {
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    archive = await response.json();
+  } catch (error) {
+    throw new Error(error.name === 'AbortError'
+      ? 'Tempo massimo di 16 secondi superato. Controlla la connessione.'
+      : 'Non riesco a leggere l’archivio pubblicato: ' + error.message);
+  } finally {
+    clearTimeout(timeout);
   }
-  if (!targets.length) targets.push(currentYear);
-
-  const failed = [];
-  for (let i = 0; i < targets.length; i += 1) {
-    const year = targets[i];
-    setUI(
-      'AGGIORNAMENTO ARCHIVIO…',
-      'Anno ' + year + ' · ' + (i + 1) + '/' + targets.length,
-      5 + Math.round(70 * i / targets.length),
-      true
-    );
-    try {
-      const fresh = await fetchYear(year);
-      fresh.forEach(function (draw) { merged.set(draw.date, draw); });
-    } catch (_error) {
-      failed.push(year);
-    }
-    await pause(20);
+  if (!archive || archive.schemaVersion !== 1 || !Array.isArray(archive.draws)) {
+    throw new Error('Formato del nuovo archivio non riconosciuto: nessun dato è stato sostituito.');
   }
-
-  draws = dedupeDraws(Array.from(merged.values()));
+  const fresh = dedupeDraws(archive.draws);
+  if (fresh.length < 4000 || fresh.length !== archive.count ||
+      fresh[fresh.length - 1].date !== archive.latest?.date) {
+    throw new Error('Archivio incompleto o non valido: conservati i dati precedenti.');
+  }
+  const previousLatest = draws.length ? draws[draws.length - 1].date : '';
+  if (previousLatest && fresh[fresh.length - 1].date < previousLatest) {
+    throw new Error('Il server ha dati meno recenti di quelli già salvati: conservati i dati precedenti.');
+  }
+  // La fonte pubblicata è una fotografia completa verificata: nessun anno da scaricare in serie.
+  draws = fresh;
   saveDraws();
   evaluatePending();
   render();
-  return failed;
+  return {
+    latest: fresh[fresh.length - 1],
+    newDraw: fresh[fresh.length - 1].date > previousLatest,
+    source: archive.source,
+    checkedAt: archive.generatedAt
+  };
 }
 
 function mulberry32(seed) {
@@ -803,24 +809,48 @@ function evaluatePending() {
 async function easyUpdate() {
   if (busy) return;
   try {
-    const failed = await updateArchive();
+    const result = await updateArchive();
     setUI(
       'ARCHIVIO PRONTO',
-      draws.length + ' estrazioni. ' + (failed.length ? 'Anni non letti: ' + failed.join(', ') : 'Portafogli in attesa verificati.'),
+      draws.length + ' estrazioni · ultimo concorso ' + result.latest.contest + '/' + result.latest.year +
+      ' del ' + result.latest.date.split('-').reverse().join('/') + '. ' +
+      (result.newDraw ? 'Nuova estrazione acquisita.' : 'Nessuna estrazione nuova rispetto ai dati salvati.') +
+      ' Fonte esterna verificata prima della pubblicazione.',
       100,
       false
     );
   } catch (error) {
-    setUI('ERRORE AGGIORNAMENTO', error.message, 0, false);
+    setUI('AGGIORNAMENTO NON RIUSCITO', error.message + (draws.length ? ' Restano salvate ' + draws.length + ' estrazioni precedenti.' : ''), 0, false);
   }
 }
 
 async function easyAnalyze() {
   if (busy) return;
   try {
-    setUI('ANALISI V6 IN CORSO…', 'Validazione, copertura e holdout separati.', 6, true);
-    await analyzeV6();
-    setUI('ANALISI COMPLETATA', 'Modello selezionato: ' + model.weights.name + '. Ora puoi generare il portafoglio.', 100, false);
+    if (draws.length < 1060) throw new Error('Aggiorna prima l’archivio completo.');
+    setUI('VERIFICA BACKTEST V6.3…', 'Caricamento del test già calcolato per lo smartphone.', 10, true);
+    let precomputed = null;
+    try {
+      const response = await fetch('./data/backtest.json?stamp=' + Date.now(), {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(6000)
+      });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      precomputed = await response.json();
+    } catch (_error) {
+      // Il calcolo in locale resta disponibile se il file pubblicato non è raggiungibile.
+    }
+    if (precomputed && precomputed.version === MODEL_VERSION && precomputed.testN === 160 &&
+        precomputed.holdoutEnd === draws[draws.length - 1].date) {
+      model = precomputed;
+    } else {
+      setUI('BACKTEST V6.3…', 'Calcolo locale, senza conoscere il risultato della sestina valutata.', 15, true);
+      model = await window.SESingleV63.backtestSingle(draws, function (done, total) {
+        setUI('BACKTEST V6.3…', 'Proposta storica ' + done + '/' + total + ' · una sola sestina alla volta.', 15 + Math.round(80 * done / total), true);
+      });
+    }
+    saveModel();
+    setUI('TEST COMPLETATO', model.any2plus + ' concorsi con almeno 2 numeri su ' + model.testN + '. Atteso con il caso: ' + model.expected2plus.toFixed(1) + '.', 100, false);
     render();
   } catch (error) {
     setUI('ANALISI INTERROTTA', error.message, 0, false);
@@ -829,14 +859,19 @@ async function easyAnalyze() {
 
 function easyGenerate() {
   if (busy) return;
-  if (!model || model.version !== MODEL_VERSION || !model.weights) {
-    setUI('PRIMA ANALIZZA', 'Premi “2 · Analizza tutto” per creare il modello V6 verificato.', 0, false);
+  if (!model || model.version !== MODEL_VERSION) {
+    setUI('PRIMA ANALIZZA', 'Premi “2 · Analizza tutto” per vedere il test reale sulla sestina unica.', 0, false);
     return;
   }
 
   const lastDraw = currentReference();
   if (!lastDraw) {
     setUI('ARCHIVIO MANCANTE', 'Premi prima “1 · Aggiorna archivio”.', 0, false);
+    return;
+  }
+  const daysOld = (Date.now() - Date.parse(lastDraw.date + 'T23:00:00Z')) / 86400000;
+  if (daysOld > 7) {
+    setUI('ARCHIVIO NON RECENTE', 'Ultima estrazione: ' + lastDraw.date + '. Aggiorna prima di generare un pronostico.', 0, false);
     return;
   }
 
@@ -852,43 +887,14 @@ function easyGenerate() {
     return;
   }
 
-  const now = new Date();
-  const generatedAt = now.toISOString();
-  const generatedDate = localDate(now);
-  const seed = hashSeed(lastDraw.date + '-' + (lastDraw.contest || '') + '-' + generatedAt + '-v60');
-  const rng = mulberry32(seed);
-  const history = draws.slice(-900);
-  const tickets = generatePortfolio(history, model.weights, PORTFOLIO_SIZE, rng);
-  const pool = analyticalPool(history, model.weights, POOL_SIZE);
-  const cover = portfolioCoverage(tickets);
-
-  const record = {
-    id: 'g' + Date.now(),
-    generatedAt: generatedAt,
-    generatedDate: generatedDate,
-    afterDrawDate: lastDraw.date,
-    afterContest: lastDraw.contest || null,
-    ticket: tickets[0],
-    tickets: tickets,
-    portfolioSize: tickets.length,
-    pool: pool,
-    coverage: cover,
-    seed: seed,
-    shadowSeed: (seed ^ 0x9e3779b9) >>> 0,
-    model: model.weights.name,
-    played: null,
-    playedLines: 0,
-    cost: 0,
-    returnAmount: null
-  };
-
+  const record = window.SESingleV63.createRecord(draws);
   diary.push(record);
   saveDiary();
   render();
   renderTicket(record);
   setUI(
-    'PORTAFOGLIO GENERATO',
-    cover.uniqueNumbers + ' numeri distinti su 24 posti · sovrapposizione massima ' + cover.maxOverlap + '. Nessuna spesa ancora conteggiata.',
+    'SESTINA V6.3 GENERATA',
+    record.ticket.join(' · ') + ' · una sola sestina da 1 €. Per ora nessuna spesa conteggiata.',
     100,
     false
   );
@@ -963,14 +969,16 @@ function renderTicket(record) {
     : 'non disponibile per le proposte precedenti';
 
   target.innerHTML = '<div class="ticket-panel">' +
-    '<div class="section-head ticket-head"><div><h3>Portafoglio V6 · 4 linee</h3>' +
+    '<div class="section-head ticket-head"><div><h3>' + (tickets.length === 1 ? 'Sestina unica · 1 €' : 'Portafoglio storico · ' + tickets.length + ' linee') + '</h3>' +
     '<div class="muted small">Creato dopo il concorso ' + escapeHtml(record.afterContest || record.afterDrawDate || 'non disponibile') + ' · modello ' + escapeHtml(record.model || 'precedente') + '.</div></div>' +
     '<span class="play-state">' + escapeHtml(playStateText(record)) + '</span></div>' +
     '<div class="portfolio-grid">' + compactTicketsHtml(tickets) + '</div>' +
     '<div class="coverage-strip"><span><b>' + cover.uniqueNumbers + '</b> numeri distinti</span><span><b>' + cover.uniquePairs + '</b> coppie distinte</span><span><b>' + cover.maxOverlap + '</b> overlap max</span><span><b>' + cover.score + '%</b> copertura interna</span></div>' +
     actions +
     '<details class="mini-details"><summary>Pool analitico di ' + (Array.isArray(record.pool) ? record.pool.length : '—') + ' numeri</summary><div class="pool-numbers">' + escapeHtml(poolText) + '</div></details>' +
-    '<p class="muted small ticket-note">Le 4 linee restano nel diario anche se ne giochi soltanto una. Il vantaggio cercato è evitare duplicazioni inutili; non cambia l’equiprobabilità delle sestine.</p>' +
+    '<p class="muted small ticket-note">' + (tickets.length === 1
+      ? 'La sestina rimane congelata nel diario prima dell’estrazione. Non è più probabile di una sestina casuale.'
+      : 'Proposta storica di una versione precedente; le linee restano nel diario.') + '</p>' +
     '</div>';
 }
 
@@ -1030,9 +1038,11 @@ function renderCoverage() {
   byId('kMaxOverlap').textContent = cover.maxOverlap;
   byId('kCoverageScore').textContent = cover.score + '%';
 
-  let quality = 'Copertura interna buona: le linee condividono pochi numeri.';
+  let quality = tickets.length === 1
+    ? 'Una sola sestina: sei numeri distinti. Il punteggio interno non aumenta la probabilità di vincere.'
+    : 'Copertura interna buona: le linee condividono pochi numeri.';
   if (cover.maxOverlap >= 3) quality = 'Copertura più concentrata: alcune linee condividono almeno 3 numeri.';
-  if (cover.uniqueNumbers === tickets.length * 6) quality = 'Copertura interna massima: nessun numero è duplicato tra le linee.';
+  if (tickets.length > 1 && cover.uniqueNumbers === tickets.length * 6) quality = 'Copertura interna massima: nessun numero è duplicato tra le linee.';
   byId('coverageDetail').innerHTML = '<b>' + escapeHtml(quality) + '</b><br>' +
     '<span class="small muted">Indice basato su numeri e coppie distinti all’interno del portafoglio; non è una probabilità di vincita.</span>';
 }
@@ -1133,25 +1143,26 @@ function holdoutLine(pair, count) {
 function renderModel() {
   const target = byId('lab');
   if (!model) {
-    target.textContent = 'Analisi non eseguita.';
+    target.textContent = 'Backtest non ancora eseguito. Premi “2 · Analizza tutto” dopo aver aggiornato l’archivio.';
     return;
   }
   if (model.version !== MODEL_VERSION) {
-    target.innerHTML = '<b>Modello precedente rilevato.</b> Esegui “Analizza tutto” per creare il backtest V6.';
+    target.innerHTML = '<b>Analisi precedente non comparabile.</b> Esegui “Analizza tutto” per il test V6.3 sulla sestina unica.';
     return;
   }
-
-  const holdout = model.holdout || {};
-  const rows = [1, 2, 4].map(function (count) { return holdoutLine(holdout[String(count)], count); }).join('');
-  const validationDiff = Number(model.validation && model.validation.any2plus || 0) - Number(model.randomValidation && model.randomValidation.any2plus || 0);
-
-  target.innerHTML = '<b>Modello selezionato:</b> ' + escapeHtml(model.weights.name) + '.<br>' +
-    'Validazione: ' + Number(model.validationN) + ' concorsi (' + escapeHtml(model.validationStart) + ' → ' + escapeHtml(model.validationEnd) + '). ' +
-    'A 4 linee: almeno un 2+ algoritmo ' + Number(model.validation && model.validation.any2plus || 0) + ' vs casuale ' + Number(model.randomValidation && model.randomValidation.any2plus || 0) +
-    ' (' + (validationDiff > 0 ? '+' : '') + validationDiff + ').<br>' +
-    'Holdout mai usato nella scelta: ' + Number(model.holdoutN) + ' concorsi (' + escapeHtml(model.holdoutStart) + ' → ' + escapeHtml(model.holdoutEnd) + ').' +
-    '<div class="scroll"><table class="mini-table"><thead><tr><th>Portafoglio</th><th>Algoritmo 2+</th><th>Casuale 2+</th><th>Δ</th><th>Zero alg.</th><th>Zero cas.</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-    '<div class="small muted">“2+” significa almeno una linea con 2 o più numeri. “Zero” significa nessun numero centrato in nessuna linea del portafoglio.</div>';
+  const delta = model.any2plus - model.expected2plus;
+  const consistentWithChance = Math.abs(Number(model.z)) < 1.96;
+  const lastCheck = draws.length ? draws[draws.length - 1].date : '';
+  target.innerHTML = '<b>Verifica retrospettiva della stessa sestina unica:</b> ' + model.testN +
+    ' concorsi (' + escapeHtml(model.holdoutStart) + ' → ' + escapeHtml(model.holdoutEnd) + ').<br>' +
+    'Almeno 2 numeri: <b>' + model.any2plus + '</b> volte · atteso per qualsiasi sestina: <b>' + model.expected2plus.toFixed(1) + '</b>' +
+    ' · differenza ' + (delta >= 0 ? '+' : '') + delta.toFixed(1) + '.<br>' +
+    'Media numeri centrati: ' + model.meanHits.toFixed(3) + ' · attesa casuale ' + model.expectedMeanHits.toFixed(3) + '.<br>' +
+    '<b>' + (consistentWithChance ? 'Risultato compatibile con il caso.' :
+      model.z > 0 ? 'Differenza positiva nel campione, non conferma di capacità predittiva.' :
+      'Differenza negativa nel campione, non conferma di capacità predittiva.') + '</b>' +
+    (lastCheck !== model.holdoutEnd ? '<br><span class="warning-text">Sono arrivate nuove estrazioni: ripeti il test per aggiornare i risultati.</span>' : '') +
+    '<div class="small muted">Il test ricostruisce ogni proposta usando soltanto le 900 estrazioni precedenti. Non sceglie i parametri in base ai risultati del periodo testato. Ogni sestina ha sempre probabilità 1 su 622.614.630 di fare 6.</div>';
 }
 
 function realizedMoney() {
@@ -1400,7 +1411,7 @@ window.addEventListener('beforeinstallprompt', function (event) {
 window.addEventListener('appinstalled', function () {
   deferredInstallPrompt = null;
   byId('installBtn').textContent = 'Installata';
-  setUI('APP INSTALLATA', 'La scorciatoia usa ora la V6.', 100, false);
+  setUI('APP INSTALLATA', 'La scorciatoia usa ora la V6.3.', 100, false);
 });
 
 byId('installBtn').addEventListener('click', async function () {

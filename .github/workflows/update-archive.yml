@@ -1,0 +1,39 @@
+name: Aggiorna archivio SuperEnalotto
+
+on:
+  schedule:
+    - cron: '35 21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: archive-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Controlla la fonte e valida le estrazioni
+        run: node scripts/update-archive.mjs
+      - name: Calcola in anticipo il backtest per smartphone
+        run: node scripts/precompute-analysis.mjs
+      - name: Pubblica soltanto nuove estrazioni
+        run: |
+          if git diff --quiet -- data/estrazioni.json data/backtest.json; then
+            echo 'Archivio e backtest già aggiornati'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/estrazioni.json data/backtest.json
+          git commit -m 'Aggiorna archivio estrazioni'
+          git push

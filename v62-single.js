@@ -1,23 +1,11 @@
 'use strict';
 
 (() => {
-  const DRAW_STORE = 'se_v31_archive';
-  const MODEL_STORE = 'se_v6_model';
-  const DIARY_STORE = 'se_v5_diary';
   const POOL_SIZE = 18;
   const HISTORY_LIMIT = 900;
   const PAIR_WINDOW = 360;
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-
-  function readJson(key, fallback) {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw == null ? fallback : JSON.parse(raw);
-    } catch (_error) {
-      return fallback;
-    }
-  }
 
   function localDate(date) {
     const year = date.getFullYear();
@@ -78,23 +66,13 @@
     return clamp((count - expected) / Math.sqrt(variance), -2.5, 2.5) / 2.5;
   }
 
-  function guardInfo(model) {
-    const holdout = model && model.holdout && model.holdout['1'];
-    const algorithm = holdout && holdout.algorithm;
-    const random = holdout && holdout.random;
-    const holdoutEdge = algorithm && random
-      ? Number(algorithm.any2plus || 0) - Number(random.any2plus || 0)
-      : -999;
-    const zeroEdge = algorithm && random
-      ? Number(random.zeroTotal || 0) - Number(algorithm.zeroTotal || 0)
-      : -999;
-    const passes = Boolean(model && model.version === 'V6.0' && model.weights && holdoutEdge >= 0 && zeroEdge >= 0);
+  function guardInfo() {
+    // Parametri predefiniti: il precedente backtest V6.0 valutava un algoritmo
+    // diverso e NON può decidere i pesi della sestina unica.
     return {
-      accepted: passes,
-      holdoutEdge,
-      zeroEdge,
-      freqWeight: passes ? clamp(Number(model.weights.freq || 0) * 0.55, 0, 0.28) : 0.06,
-      delayWeight: passes ? clamp(Number(model.weights.delay || 0) * 0.45, 0, 0.16) : 0.03
+      accepted: false,
+      freqWeight: 0.06,
+      delayWeight: 0.03
     };
   }
 
@@ -253,45 +231,18 @@
     return { uniqueNumbers: 6, uniquePairs: 15, maxOverlap: 0, score: 100 };
   }
 
-  function setStatus(main, sub) {
-    const status = document.getElementById('mainStatus');
-    const detail = document.getElementById('mainSub');
-    const bar = document.getElementById('mainBar');
-    if (status) status.textContent = main;
-    if (detail) detail.textContent = sub || '';
-    if (bar) bar.style.width = '100%';
-  }
-
-  function createRecord() {
-    const draws = readJson(DRAW_STORE, []);
-    const model = readJson(MODEL_STORE, null);
-    let diary = readJson(DIARY_STORE, []);
-    if (!Array.isArray(draws) || draws.length < 200 || !model || model.version !== 'V6.0') return false;
-    if (!Array.isArray(diary)) diary = [];
-
+  function createRecord(draws) {
+    if (!Array.isArray(draws) || draws.length < HISTORY_LIMIT) {
+      throw new Error('Servono almeno 900 estrazioni per generare la sestina.');
+    }
     const ordered = draws.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
     const lastDraw = ordered[ordered.length - 1];
-    if (!lastDraw || !lastDraw.date) return false;
-
-    const existingIndex = diary.findIndex((record) => !record.resultDate && record.afterDrawDate === lastDraw.date);
-    if (existingIndex >= 0) {
-      const existing = diary[existingIndex];
-      if (String(existing.model || '').includes('V6.2')) return false;
-      if (existing.played === true) {
-        setStatus('GIOCATA GIÀ CONFERMATA', 'La proposta precedente per questo concorso è già stata segnata come giocata: non viene sostituita.');
-        return true;
-      }
-      diary.splice(existingIndex, 1);
-    }
-
     const history = ordered.slice(-HISTORY_LIMIT);
-    const selected = selectDeterministicTicket(history, model);
+    const selected = selectDeterministicTicket(history);
     const now = new Date();
     const generatedAt = now.toISOString();
     const ticket = selected.ticket;
-    const guard = selected.signals.guard;
-    const mode = guard.accepted ? 'V6.2 deterministica · modello validato' : 'V6.2 deterministica · profilo prudente';
-    const deterministicSeed = hashSeed(lastDraw.date + '-' + ticket.join('-') + '-v62-shadow');
+    const deterministicSeed = hashSeed(lastDraw.date + '-' + ticket.join('-') + '-v63-shadow');
 
     const record = {
       id: 'g' + Date.now(),
@@ -306,11 +257,8 @@
       coverage: coverage(ticket),
       seed: deterministicSeed,
       shadowSeed: (deterministicSeed ^ 0x9e3779b9) >>> 0,
-      model: mode,
+      model: 'V6.3 deterministica · parametri fissi',
       engineGuard: {
-        acceptedStatisticalModel: guard.accepted,
-        holdoutEdge: guard.holdoutEdge,
-        zeroEdge: guard.zeroEdge,
         deterministic: true,
         finalScore: Number.isFinite(selected.score) ? Number(selected.score.toFixed(6)) : null
       },
@@ -320,56 +268,59 @@
       returnAmount: null
     };
 
-    diary.push(record);
-    localStorage.setItem(DIARY_STORE, JSON.stringify(diary));
-    setStatus(
-      'SESTINA V6.2 GENERATA',
-      ticket.join(' · ') + ' · scelta deterministica su ' + selected.pool.length + ' candidati, senza randomizzazione finale.'
-    );
-    return true;
+    return record;
   }
 
-  function interceptGenerate(event) {
-    const button = event.target.closest && event.target.closest('#bGenerate');
-    if (!button) return;
-    const draws = readJson(DRAW_STORE, []);
-    const model = readJson(MODEL_STORE, null);
-    if (!Array.isArray(draws) || !draws.length || !model || model.version !== 'V6.0') return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    if (createRecord()) window.setTimeout(() => window.location.reload(), 160);
+  function choose(n, k) {
+    if (k < 0 || k > n) return 0;
+    let value = 1;
+    for (let i = 1; i <= k; i += 1) value = value * (n - i + 1) / i;
+    return value;
   }
 
-  function addBadge() {
-    const title = document.querySelector('.title');
-    if (!title || title.querySelector('[data-v62-badge]')) return;
-    const badge = document.createElement('span');
-    badge.dataset.v62Badge = '1';
-    badge.style.cssText = 'display:inline-block;margin-left:8px;padding:4px 7px;border:1px solid rgba(85,221,160,.35);border-radius:999px;font-size:.33em;vertical-align:middle;color:#55dda0;letter-spacing:0';
-    badge.textContent = 'SINGLE 6.2';
-    title.appendChild(badge);
-  }
+  const probability2Plus = 1 - (choose(84, 6) + 6 * choose(84, 5)) / choose(90, 6);
 
-  function normalizeSingleUi() {
-    const box = document.getElementById('ticketBox');
-    if (box) {
-      box.querySelectorAll('h3,.ticket-note,.muted.small').forEach((node) => {
-        node.textContent = node.textContent
-          .replace('Portafoglio V6 · 4 linee', 'Sestina V6.2 · 1 linea')
-          .replace('Le 4 linee restano nel diario anche se ne giochi soltanto una.', 'La sestina resta nel diario anche se scegli di non giocarla.')
-          .replace('Portafoglio', 'Sestina');
-      });
+  async function backtestSingle(orderedDraws, reportProgress) {
+    if (!Array.isArray(orderedDraws) || orderedDraws.length < 1060) {
+      throw new Error('Servono almeno 1.060 estrazioni per un test su 160 concorsi futuri simulati.');
     }
+    const ordered = orderedDraws.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const testN = 160;
+    const counts = Array(7).fill(0);
+    let totalHits = 0;
+    for (let j = 0; j < testN; j += 1) {
+      const index = ordered.length - testN + j;
+      // Tutti i dati della data valutata e successivi sono esclusi dalla previsione.
+      const history = ordered.slice(index - HISTORY_LIMIT, index);
+      const prediction = selectDeterministicTicket(history).ticket;
+      const actual = new Set(ordered[index].nums);
+      const matches = prediction.filter(n => actual.has(n)).length;
+      counts[matches] += 1;
+      totalHits += matches;
+      if (j % 5 === 0) {
+        reportProgress?.(j + 1, testN);
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+    }
+    const any2plus = counts.slice(2).reduce((a, b) => a + b, 0);
+    const expected2plus = testN * probability2Plus;
+    const standardDeviation = Math.sqrt(testN * probability2Plus * (1 - probability2Plus));
+    return {
+      version: 'V6.3',
+      createdAt: new Date().toISOString(),
+      testN,
+      trainWindow: HISTORY_LIMIT,
+      any2plus,
+      expected2plus,
+      z: standardDeviation ? (any2plus - expected2plus) / standardDeviation : 0,
+      matches: counts,
+      meanHits: totalHits / testN,
+      expectedMeanHits: 0.4,
+      holdoutStart: ordered[ordered.length - testN].date,
+      holdoutEnd: ordered.at(-1).date,
+      probability2Plus
+    };
   }
 
-  function installUiObserver() {
-    normalizeSingleUi();
-    const box = document.getElementById('ticketBox');
-    if (!box || box.dataset.v62Observed) return;
-    box.dataset.v62Observed = '1';
-    new MutationObserver(normalizeSingleUi).observe(box, { childList: true, subtree: true });
-  }
-
-  document.addEventListener('click', interceptGenerate, true);
-  window.addEventListener('load', () => { addBadge(); installUiObserver(); });
+  window.SESingleV63 = Object.freeze({ createRecord, backtestSingle, probability2Plus });
 })();

@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const archive = JSON.parse(await readFile(path.join(root, 'data/estrazioni.json'), 'utf8'));
-const source = await readFile(path.join(root, 'v62-single.js'), 'utf8');
+const source = await readFile(path.join(root, 'v63-single.js'), 'utf8');
 const target = path.join(root, 'data', 'backtest.json');
 const engineRevision = createHash('sha256').update(source).digest('hex').slice(0, 16);
 try {

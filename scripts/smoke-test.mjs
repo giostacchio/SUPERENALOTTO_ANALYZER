@@ -6,7 +6,7 @@ import vm from 'node:vm';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const archive = JSON.parse(await readFile(path.join(root, 'data/estrazioni.json'), 'utf8'));
-const source = await readFile(path.join(root, 'v62-single.js'), 'utf8');
+const source = await readFile(path.join(root, 'v63-single.js'), 'utf8');
 const window = {};
 vm.runInNewContext(source, { window, setTimeout, Date, Math, Set, Map, Array, Number, String });
 

@@ -1,6 +1,6 @@
-const CACHE = 'pwa-SUPERENALOTTO_ANALYZER_V6_3-v1';
+const CACHE = 'pwa-SUPERENALOTTO_ANALYZER_V6_3-v2';
 const CORE = [
-  './', './index.html', './styles.css', './app.js', './v62-single.js',
+  './', './index.html', './styles.css', './app-v63.js', './v63-single.js',
   './data/estrazioni.json', './data/backtest.json', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-192.png',
   './icon-maskable-512.png', './apple-touch-icon.png', './favicon.ico'
